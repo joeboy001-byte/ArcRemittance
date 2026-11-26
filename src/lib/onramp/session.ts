@@ -1,5 +1,8 @@
 import { fetchOnrampSession, type OnrampSession, type OnrampSessionRequest } from '@circle-fin/onramp-kit'
-import { ONRAMP_SESSION_ENDPOINT, USE_MOCK_SESSION } from '@/config/onramp'
+import { USE_MOCK_SESSION } from '@/config/onramp'
+
+/** Backend that mints onramp sessions with the Circle API key (deployed separately on Vercel). */
+const ONRAMP_SESSION_URL = 'https://arc-remittance.vercel.app/api/onramp/sessions'
 
 /** Stand-in for the backend. Returns a session shaped like the real one and never touches the network. */
 const mockSessionFetch: typeof fetch = (_input, init) => {
@@ -19,22 +22,15 @@ const mockSessionFetch: typeof fetch = (_input, init) => {
 /**
  * Asks the backend for an onramp session for this user and wallet.
  *
- * TODO: Build the `/api/onramp/sessions` endpoint on a backend (for example a Vercel Serverless
- * Function in a project linked to a GitHub repo, or any server). It must:
- *   1. Use `createOnrampServerKit` from `@circle-fin/onramp-kit/server` with your Circle API key
- *      (server-side environment variable, never in this browser app) to mint the session.
- *      Use a testnet key with the sandbox URLs while testing, and a mainnet key for production.
- *   2. Authenticate the caller and reject the request if `appUserId` is not the signed-in user,
- *      or if `destinationAddress` is not a wallet that user owns (for example by having them sign
- *      a one-time message with their wallet and verifying it on the server).
- *   3. For card payments in production, set `referrerDomain` to the domain registered with Circle
- *      (KYB) and keep the widget origin identical to `VITE_ONRAMP_WIDGET_BASE_URL`.
- * Then set USE_MOCK_SESSION to false in `src/config/onramp.ts`.
- * Note: the static deploy used by Arc Studio cannot run this endpoint; host it separately.
+ * The backend must keep the Circle API key server-side, allow this app's origin (CORS), and, before
+ * going to production, confirm that `appUserId` is the signed-in user and that `destinationAddress`
+ * is a wallet that user owns (for example with a signed one-time message). For card payments in
+ * production it must also set `referrerDomain` and use the same widget origin as
+ * `VITE_ONRAMP_WIDGET_BASE_URL`.
  */
 export function getOnrampSession(body: OnrampSessionRequest, signal?: AbortSignal): Promise<OnrampSession> {
   return fetchOnrampSession({
-    url: ONRAMP_SESSION_ENDPOINT,
+    url: ONRAMP_SESSION_URL,
     body,
     signal,
     ...(USE_MOCK_SESSION ? { fetch: mockSessionFetch } : {}),
