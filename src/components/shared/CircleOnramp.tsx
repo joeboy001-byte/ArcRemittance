@@ -17,7 +17,7 @@ interface Props {
   onOpenBridge: () => void
 }
 
-type Status = 'loading' | 'ready' | 'submitted' | 'error'
+type Status = 'loading' | 'ready' | 'submitted' | 'popup' | 'error'
 
 /** Modal that shows Circle's Onramp widget. Funds are delivered to the logged-in user's wallet. */
 export function CircleOnramp({ open, onClose, onOpenBridge }: Props) {
@@ -31,6 +31,8 @@ export function CircleOnramp({ open, onClose, onOpenBridge }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<Status>('loading')
   const [error, setError] = useState<string | null>(null)
+  const inFrame = typeof window !== 'undefined' && window.self !== window.top
+  const [openInWindow, setOpenInWindow] = useState<(() => void) | null>(null)
 
   useEffect(() => {
     if (!open || !address) return
@@ -42,6 +44,7 @@ export function CircleOnramp({ open, onClose, onOpenBridge }: Props) {
     const start = async () => {
       setStatus('loading')
       setError(null)
+      setOpenInWindow(null)
       try {
         const session = await getOnrampSession(
           {
@@ -66,7 +69,9 @@ export function CircleOnramp({ open, onClose, onOpenBridge }: Props) {
             setStatus('ready')
           },
           onInitializationError: (envelope) => {
-            setError(`The checkout could not start (${envelope.code}).`)
+            console.warn('Onramp widget failed to start', envelope.code, envelope.payload)
+            const detail = typeof envelope.payload?.message === 'string' ? ` ${envelope.payload.message}` : ''
+            setError(`The checkout could not start (${envelope.code}).${detail}`)
             setStatus('error')
           },
           onDepositSubmitted: () => {
@@ -87,6 +92,21 @@ export function CircleOnramp({ open, onClose, onOpenBridge }: Props) {
             run.remints += 1
             void start()
           },
+        })
+        // Backup route: the same session can open in a separate window, which avoids iframe limits.
+        setOpenInWindow(() => () => {
+          if (Date.parse(session.expiresAt) - Date.now() < 60_000) {
+            setError('This checkout session expired. Close this window and tap Add funds again.')
+            return
+          }
+          const result = kit.openWindow({ session })
+          if (result.status === 'blocked') {
+            setError(result.errorMessage ?? 'Your browser blocked the new window. Allow pop-ups and try again.')
+            return
+          }
+          run.widget?.close()
+          setError(null)
+          setStatus('popup')
         })
       } catch (err) {
         if (ctrl.signal.aborted) return
@@ -162,7 +182,23 @@ export function CircleOnramp({ open, onClose, onOpenBridge }: Props) {
               {status === 'submitted' && (
                 <Notice tone="info">Purchase submitted. Your balance updates when the funds arrive.</Notice>
               )}
+              {status === 'popup' && (
+                <Notice tone="info">
+                  Checkout opened in a new window. Your balance updates when the funds arrive.
+                </Notice>
+              )}
               {error && <Notice tone="danger">{error}</Notice>}
+              {status === 'error' && inFrame && (
+                <Notice tone="info">
+                  You are viewing the app inside a preview frame. Card checkout is tied to your registered
+                  domain, so open your deployed site to use it.
+                </Notice>
+              )}
+              {status === 'error' && openInWindow && (
+                <button type="button" className="btn-ghost" onClick={openInWindow}>
+                  Open checkout in a new window
+                </button>
+              )}
 
               <div className="relative overflow-hidden rounded-2xl" style={{ border: '1px solid var(--border)' }}>
                 {status === 'loading' && (
