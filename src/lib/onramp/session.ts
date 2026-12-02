@@ -1,8 +1,16 @@
 import { fetchOnrampSession, type OnrampSession, type OnrampSessionRequest } from '@circle-fin/onramp-kit'
 import { USE_MOCK_SESSION } from '@/config/onramp'
 
-/** Backend that mints onramp sessions with the Circle API key (deployed separately on Vercel). */
+/** Backend that mints onramp sessions with the Circle API key. Lives in `api/onramp/sessions.ts` and runs on Vercel. */
 const ONRAMP_SESSION_URL = 'https://arc-remittance.vercel.app/api/onramp/sessions'
+
+/** Asks the wallet to sign a message. Returns the signature as a hex string. */
+export type SignMessage = (message: string) => Promise<string>
+
+// Keep in sync with `authMessage` in api/onramp/sessions.ts.
+function authMessage(address: string, issuedAt: number): string {
+  return `Arc Remittance: authorize a USDC purchase to ${address.toLowerCase()}.\nIssued at: ${issuedAt}`
+}
 
 /** Stand-in for the backend. Returns a session shaped like the real one and never touches the network. */
 const mockSessionFetch: typeof fetch = (_input, init) => {
@@ -20,19 +28,23 @@ const mockSessionFetch: typeof fetch = (_input, init) => {
 }
 
 /**
- * Asks the backend for an onramp session for this user and wallet.
- *
- * The backend must keep the Circle API key server-side, allow this app's origin (CORS), and, before
- * going to production, confirm that `appUserId` is the signed-in user and that `destinationAddress`
- * is a wallet that user owns (for example with a signed one-time message). For card payments in
- * production it must also set `referrerDomain` and use the same widget origin as
- * `VITE_ONRAMP_WIDGET_BASE_URL`.
+ * Asks the backend for an onramp session. The wallet signs a short message first, so the server can
+ * confirm the caller controls the destination address before it mints anything.
  */
-export function getOnrampSession(body: OnrampSessionRequest, signal?: AbortSignal): Promise<OnrampSession> {
+export async function getOnrampSession(
+  body: OnrampSessionRequest,
+  signMessage: SignMessage,
+  signal?: AbortSignal,
+): Promise<OnrampSession> {
+  if (USE_MOCK_SESSION) {
+    return fetchOnrampSession({ url: ONRAMP_SESSION_URL, body, signal, fetch: mockSessionFetch })
+  }
+  const issuedAt = Date.now()
+  const signature = await signMessage(authMessage(body.destinationAddress, issuedAt))
   return fetchOnrampSession({
     url: ONRAMP_SESSION_URL,
     body,
     signal,
-    ...(USE_MOCK_SESSION ? { fetch: mockSessionFetch } : {}),
+    headers: { Authorization: `Wallet ${issuedAt}:${signature}` },
   })
 }

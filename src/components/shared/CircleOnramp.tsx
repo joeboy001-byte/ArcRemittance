@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { createOnrampKit, type OnrampWidget } from '@circle-fin/onramp-kit'
 import { Loader2, Waypoints, X } from 'lucide-react'
+import { useSignMessage } from 'wagmi'
 import { Notice } from '@/components/shared/Notice'
 import { useAuth } from '@/hooks/useAuth'
 import { useTokenBalances } from '@/hooks/useTokenBalances'
@@ -21,6 +22,11 @@ type Status = 'loading' | 'ready' | 'submitted' | 'error'
 /** Modal that shows Circle's Onramp widget. Funds are delivered to the logged-in user's wallet. */
 export function CircleOnramp({ open, onClose, onOpenBridge }: Props) {
   const { address } = useAuth()
+  const { signMessageAsync } = useSignMessage()
+  const signRef = useRef(signMessageAsync)
+  useEffect(() => {
+    signRef.current = signMessageAsync
+  }, [signMessageAsync])
   const { refetch } = useTokenBalances()
   const containerRef = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<Status>('loading')
@@ -43,6 +49,7 @@ export function CircleOnramp({ open, onClose, onOpenBridge }: Props) {
             destinationAddress: address,
             assets: { chains: ['arc'] },
           },
+          (message) => signRef.current({ message }),
           ctrl.signal,
         )
         const container = containerRef.current

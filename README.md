@@ -15,7 +15,7 @@ Built with [Arc Studio](https://studio.arc.io)
 
 - **Bills** (demo): pick Airtime (MTN, Airtel, Glo, 9mobile), Cable TV (DSTV, GOtv, StarTimes) or Internet (Starlink), enter the phone, smartcard or Starlink account, and an amount in naira. It shows the USDC equivalent at a demo rate and ends with a demo receipt. No real purchase is made and no USDC is charged.
 
-- **Add funds:** a balance strip under the header shows the USDC balance on Arc and an Add funds button. It opens a modal with Circle's Onramp widget to buy USDC with a card or bank, delivered to the logged-in wallet, with a link to deposit from another network on the Bridge tab. The checkout currently uses a demo session (`USE_MOCK_SESSION` in `src/config/onramp.ts`) because the backend that mints real sessions is not built yet; see `src/lib/onramp/session.ts` for what it needs.
+- **Add funds:** a balance strip under the header shows the USDC balance on Arc and an Add funds button. It opens a modal with Circle's Onramp widget to buy USDC with a card or bank, delivered to the logged-in wallet, with a link to deposit from another network on the Bridge tab. Sessions are minted by a serverless function in `api/onramp/sessions.ts`, which needs `CIRCLE_API_KEY` set in the Vercel project. The wallet signs a short message first so only the wallet owner can start a purchase.
 
 ### Deploying to Vercel
 
@@ -43,7 +43,9 @@ bun run check   # lint and typecheck
 | Name | Purpose |
 | --- | --- |
 | `NEXT_PUBLIC_PRIVY_APP_ID` | Your public Privy App ID. Required: without it the app shows a setup screen. |
-| `VITE_ONRAMP_WIDGET_BASE_URL` | Optional. Circle Onramp widget origin. Defaults to the sandbox widget. |
+| `CIRCLE_API_KEY` | Server only (Vercel project settings). Circle API key used by `api/onramp/sessions.ts`. Mainnet key for production. Never commit it. |
+| `ONRAMP_REFERRER_DOMAIN` | Server only. Bare hostname registered with Circle, needed for card payments in production. |
+| `ONRAMP_API_BASE_URL`, `ONRAMP_WIDGET_BASE_URL` | Server only, optional. Leave empty for production. |
 
 In the Privy dashboard, add the site address (local, preview and deployed) to the allowed origins. For the Bridge deposit address, enable deposit addresses for your app and turn on gas sponsorship for the source networks.
 
