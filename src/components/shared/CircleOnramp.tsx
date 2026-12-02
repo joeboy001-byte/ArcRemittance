@@ -41,20 +41,44 @@ export function CircleOnramp({ open, onClose, onOpenBridge }: Props) {
     // Plain object so the effect never reassigns a captured variable.
     const run: { widget?: OnrampWidget; remints: number } = { remints: 0 }
 
+    const body = {
+      appUserId: `wallet:${address.toLowerCase()}`,
+      destinationAddress: address,
+      assets: { chains: ['arc'] as ['arc'] },
+    }
+    const sign = (message: string) => signRef.current({ message })
+
+    // Backup route. A session is used up once the iframe has tried it, so the new window gets a
+    // fresh one, minted now so the window can open straight from the click.
+    const armWindow = async (kit: ReturnType<typeof createOnrampKit>) => {
+      try {
+        const fresh = await getOnrampSession(body, sign, ctrl.signal)
+        if (ctrl.signal.aborted) return
+        setOpenInWindow(() => () => {
+          if (Date.parse(fresh.expiresAt) - Date.now() < 60_000) {
+            setError('This checkout session expired. Close this window and tap Add funds again.')
+            return
+          }
+          const result = kit.openWindow({ session: fresh })
+          if (result.status === 'blocked') {
+            setError(result.errorMessage ?? 'Your browser blocked the new window. Allow pop-ups and try again.')
+            return
+          }
+          run.widget?.close()
+          setError(null)
+          setStatus('popup')
+        })
+      } catch {
+        // The window route is optional. The error already shown still applies.
+      }
+    }
+
     const start = async () => {
       setStatus('loading')
       setError(null)
       setOpenInWindow(null)
       try {
-        const session = await getOnrampSession(
-          {
-            appUserId: `wallet:${address.toLowerCase()}`,
-            destinationAddress: address,
-            assets: { chains: ['arc'] },
-          },
-          (message) => signRef.current({ message }),
-          ctrl.signal,
-        )
+        const session = await getOnrampSession(body, sign, ctrl.signal)
         const container = containerRef.current
         if (ctrl.signal.aborted || !container) return
 
@@ -73,6 +97,7 @@ export function CircleOnramp({ open, onClose, onOpenBridge }: Props) {
             const detail = typeof envelope.payload?.message === 'string' ? ` ${envelope.payload.message}` : ''
             setError(`The checkout could not start (${envelope.code}).${detail}`)
             setStatus('error')
+            void armWindow(kit)
           },
           onDepositSubmitted: () => {
             setStatus('submitted')
@@ -87,26 +112,12 @@ export function CircleOnramp({ open, onClose, onOpenBridge }: Props) {
             if (run.remints > 0) {
               setError('The checkout session could not be started. Please try again.')
               setStatus('error')
+              void armWindow(kit)
               return
             }
             run.remints += 1
             void start()
           },
-        })
-        // Backup route: the same session can open in a separate window, which avoids iframe limits.
-        setOpenInWindow(() => () => {
-          if (Date.parse(session.expiresAt) - Date.now() < 60_000) {
-            setError('This checkout session expired. Close this window and tap Add funds again.')
-            return
-          }
-          const result = kit.openWindow({ session })
-          if (result.status === 'blocked') {
-            setError(result.errorMessage ?? 'Your browser blocked the new window. Allow pop-ups and try again.')
-            return
-          }
-          run.widget?.close()
-          setError(null)
-          setStatus('popup')
         })
       } catch (err) {
         if (ctrl.signal.aborted) return

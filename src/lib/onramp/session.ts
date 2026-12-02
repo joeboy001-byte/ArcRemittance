@@ -12,6 +12,11 @@ function authMessage(address: string, issuedAt: number): string {
   return `Arc Remittance: authorize a USDC purchase to ${address.toLowerCase()}.\nIssued at: ${issuedAt}`
 }
 
+// The server accepts a signature for 5 minutes. Reusing one for 4 avoids asking the user to sign twice
+// when a second session is needed right away (for example the new-window backup).
+const SIGNATURE_REUSE_MS = 4 * 60_000
+const signatures = new Map<string, { issuedAt: number; signature: string }>()
+
 /** Stand-in for the backend. Returns a session shaped like the real one and never touches the network. */
 const mockSessionFetch: typeof fetch = (_input, init) => {
   const raw = typeof init?.body === 'string' ? init.body : '{}'
@@ -39,12 +44,17 @@ export async function getOnrampSession(
   if (USE_MOCK_SESSION) {
     return fetchOnrampSession({ url: ONRAMP_SESSION_URL, body, signal, fetch: mockSessionFetch })
   }
-  const issuedAt = Date.now()
-  const signature = await signMessage(authMessage(body.destinationAddress, issuedAt))
+  const key = body.destinationAddress.toLowerCase()
+  let cached = signatures.get(key)
+  if (!cached || Date.now() - cached.issuedAt > SIGNATURE_REUSE_MS) {
+    const issuedAt = Date.now()
+    cached = { issuedAt, signature: await signMessage(authMessage(body.destinationAddress, issuedAt)) }
+    signatures.set(key, cached)
+  }
   return fetchOnrampSession({
     url: ONRAMP_SESSION_URL,
     body,
     signal,
-    headers: { Authorization: `Wallet ${issuedAt}:${signature}` },
+    headers: { Authorization: `Wallet ${cached.issuedAt}:${cached.signature}` },
   })
 }
